@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Vault — confidential spend limits for autonomous agents</title>
 <meta name="description" content="can_agent_spend()? A guardian sets an encrypted limit. An agent spends against it. The number never touches the chain." />
+<script>
+  // Runs before first paint so the correct theme applies with no flash —
+  // explicit choice wins, otherwise fall back to system preference.
+  (function () {
+    var stored = localStorage.getItem("vault-theme");
+    var theme = stored || (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    document.documentElement.setAttribute("data-theme", theme);
+    // Only opt into the pre-hidden reveal state if JS can actually un-hide it later —
+    // otherwise (no JS, no IntersectionObserver) content must never get stuck invisible.
+    if ("IntersectionObserver" in window) document.documentElement.classList.add("has-io");
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -34,6 +46,31 @@
     --pending-dim:rgba(199,154,78,0.10);
     --radius:10px;
   }
+  :root[data-theme="light"]{
+    --bg:#f6f6f3;
+    --surface-0:#ffffff;
+    --surface-1:#ffffff;
+    --surface-2:#f0f0ec;
+    --surface-3:#e6e6df;
+    --surface-4:#dadad2;
+    --border-faint:#ececE5;
+    --border-mute:#e1e1d9;
+    --border:#d3d3c8;
+    --border-strong:#bcbcb0;
+    --text-hi:#14151a;
+    --text:#363841;
+    --text-mid:#63646d;
+    --text-lo:#75767a;
+    --text-faint:#b0b1b4;
+    --live:#2453d6;
+    --live-dim:rgba(36,83,214,0.08);
+    --allowed:#3d6b2e;
+    --allowed-dim:rgba(61,107,46,0.08);
+    --blocked:#b5342a;
+    --blocked-dim:rgba(181,52,42,0.08);
+    --pending:#93630f;
+    --pending-dim:rgba(147,99,15,0.08);
+  }
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;}
   body{
@@ -42,10 +79,45 @@
     font-family:'Inter',system-ui,sans-serif;
     line-height:1.55;
     -webkit-font-smoothing:antialiased;
+    transition:background-color .25s ease, color .25s ease;
   }
   h1,h2,h3,.display{ font-family:'Space Grotesk',sans-serif; letter-spacing:-0.01em; color:var(--text-hi); }
   code, .mono, input, select, .hash, .terminal{ font-family:'IBM Plex Mono', monospace; }
   a{ color:inherit; }
+
+  /* THEME TOGGLE */
+  .theme-toggle{
+    background:var(--surface-2); border:1px solid var(--border-mute); color:var(--text-mid);
+    width:36px; height:36px; border-radius:8px; cursor:pointer; display:inline-flex;
+    align-items:center; justify-content:center; font-size:15px; transition:background-color .15s, border-color .15s, transform .15s;
+  }
+  .theme-toggle:hover{ background:var(--surface-3); color:var(--text-hi); }
+  .theme-toggle:active{ transform:scale(0.92); }
+  .theme-toggle .icon-dark{ display:none; }
+  :root[data-theme="light"] .theme-toggle .icon-light{ display:none; }
+  :root[data-theme="light"] .theme-toggle .icon-dark{ display:inline; }
+
+  /* SCROLL REVEAL — orchestrated entrance, not scattered per-element noise:
+     each section's items lift and fade together the first time they enter view.
+     Pre-hidden state is opt-in (.has-io, set by JS only if IntersectionObserver
+     exists) so content can never get stuck invisible without JS. */
+  .has-io .reveal, .has-io .reveal-item{ opacity:0; transform:translateY(14px); }
+  .reveal, .reveal-item{ transition:opacity .6s ease, transform .6s ease; }
+  .reveal.is-visible{ opacity:1; transform:translateY(0); }
+  .reveal-group.is-visible .reveal-item{ opacity:1; transform:translateY(0); }
+  .reveal-group.is-visible .reveal-item:nth-child(1){ transition-delay:0s; }
+  .reveal-group.is-visible .reveal-item:nth-child(2){ transition-delay:.08s; }
+  .reveal-group.is-visible .reveal-item:nth-child(3){ transition-delay:.16s; }
+  .reveal-group.is-visible .reveal-item:nth-child(4){ transition-delay:.24s; }
+  .reveal-group.is-visible .reveal-item:nth-child(5){ transition-delay:.32s; }
+
+  /* Genuinely-live status: a real pulse on the one dot that means "this is
+     a live network connection," not decoration on every dot. */
+  @keyframes pulse-ring{
+    0%{ box-shadow:0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); }
+    100%{ box-shadow:0 0 0 8px color-mix(in srgb, currentColor 0%, transparent); }
+  }
+  .pulse{ animation:pulse-ring 1.8s ease-out infinite; }
 
   .wrap{ max-width:1040px; margin:0 auto; padding:0 24px; }
 
@@ -58,6 +130,7 @@
     color:var(--text-mid);
   }
   .chip::before{ content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex-shrink:0; }
+  .chip.live::before{ animation:pulse-ring 1.8s ease-out infinite; }
   .chip.live{ color:var(--live); }
   .chip.allowed{ color:var(--allowed); }
   .chip.blocked{ color:var(--blocked); }
@@ -65,19 +138,22 @@
   .chip.idle{ color:var(--text-lo); }
 
   /* NAV */
-  nav{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; row-gap:14px; padding:22px 0; border-bottom:1px solid var(--border-mute); }
+  nav{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; row-gap:14px; padding:22px 0; border-bottom:1px solid var(--border-mute); transition:border-color .25s; }
+  .nav-actions{ display:flex; align-items:center; gap:10px; }
   .brand{ font-weight:700; font-size:18px; display:flex; align-items:center; gap:8px; color:var(--text-hi); }
-  .brand .dot{ width:8px; height:8px; border-radius:50%; background:var(--live); box-shadow:0 0 10px var(--live);}
+  .brand .dot{ width:8px; height:8px; border-radius:50%; background:var(--live); color:var(--live); box-shadow:0 0 10px var(--live); animation:pulse-ring 1.8s ease-out infinite; }
   .navlinks{ display:flex; gap:28px; font-size:14px; color:var(--text-mid); }
   .navlinks a:hover{ color:var(--text-hi); }
   .btn{
-    background:var(--live); color:var(--text-hi); font-weight:600; font-size:14px;
-    border:none; padding:10px 18px; border-radius:8px; cursor:pointer; transition:filter .15s;
+    background:var(--live); color:#fff; font-weight:600; font-size:14px;
+    border:none; padding:10px 18px; border-radius:8px; cursor:pointer;
+    transition:filter .15s, transform .15s, background-color .25s;
   }
-  .btn:hover{ filter:brightness(1.12); }
+  .btn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
+  .btn:active{ transform:translateY(0) scale(0.97); }
   .btn.secondary{ background:var(--surface-2); color:var(--text); border:1px solid var(--border-mute); }
   .btn.secondary:hover{ background:var(--surface-3); filter:none; }
-  .btn:disabled{ opacity:0.5; cursor:not-allowed; }
+  .btn:disabled{ opacity:0.5; cursor:not-allowed; transform:none; }
 
   /* HERO */
   header.hero{ padding:72px 0 48px; }
@@ -90,29 +166,33 @@
   .terminal{
     background:var(--surface-1); border:1px solid var(--border-mute); border-radius:var(--radius);
     padding:16px 20px 18px; font-size:13.5px; color:var(--text); max-width:640px; overflow-x:auto;
+    transition:background-color .25s, border-color .25s;
   }
   .terminal .term-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--border-faint); }
   .terminal .prompt{ color:var(--text-lo); }
   .terminal #typeline{ color:var(--text-mid); }
 
   /* SECTION shared */
-  section{ padding:56px 0; border-top:1px solid var(--border-mute); }
+  section{ padding:56px 0; border-top:1px solid var(--border-mute); transition:border-color .25s; }
   .section-title{ font-size:26px; font-weight:600; margin:0 0 8px; }
   .section-desc{ color:var(--text-mid); font-size:15px; margin:0 0 32px; max-width:600px; }
 
   /* LIVE CHECK */
   .check-panel{
     background:var(--surface-1); border:1px solid var(--border-mute); border-radius:12px; padding:28px;
+    transition:background-color .25s, border-color .25s;
   }
   .check-row{ display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
   select, input.field{
     background:var(--surface-2); border:1px solid var(--border-mute); color:var(--text);
     padding:10px 12px; border-radius:8px; font-size:14px; flex:1; min-width:180px;
+    transition:background-color .25s, border-color .15s;
   }
   select:focus, input.field:focus{ outline:2px solid var(--live); outline-offset:1px; border-color:var(--live); }
   .verdict{
     display:flex; align-items:center; gap:12px; padding:16px 18px; border-radius:8px;
     background:var(--surface-2); border:1px solid var(--border-mute); font-size:14px; color:var(--text-mid);
+    transition:background-color .25s, border-color .25s, color .25s;
   }
   .verdict.allowed{ background:var(--allowed-dim); border-color:var(--allowed); color:var(--allowed); }
   .verdict.blocked{ background:var(--blocked-dim); border-color:var(--blocked); color:var(--blocked); }
@@ -123,14 +203,18 @@
   /* FLOW — a genuine sequence (set → fund → request → compare → enforce),
      so numbering here encodes real order, not decoration. */
   .flow{ display:grid; grid-template-columns:repeat(5,1fr); gap:16px; }
-  .flow-step{ background:var(--surface-1); border:1px solid var(--border-mute); border-radius:10px; padding:18px 16px; }
+  .flow-step{
+    background:var(--surface-1); border:1px solid var(--border-mute); border-radius:10px; padding:18px 16px;
+    transition:background-color .25s, border-color .2s, transform .2s;
+  }
+  .flow-step:hover{ border-color:var(--border-strong); transform:translateY(-2px); }
   .flow-step .n{ color:var(--live); font-family:'IBM Plex Mono', monospace; font-weight:600; font-size:13px; margin-bottom:8px; }
   .flow-step h4{ margin:0 0 6px; font-size:15px; color:var(--text-hi); }
   .flow-step p{ margin:0; color:var(--text-mid); font-size:13px; }
 
   /* FEATURE GRID */
-  .grid4{ display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border-mute); border:1px solid var(--border-mute); border-radius:12px; overflow:hidden; }
-  .feat{ background:var(--surface-1); padding:26px; }
+  .grid4{ display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border-mute); border:1px solid var(--border-mute); border-radius:12px; overflow:hidden; transition:background-color .25s, border-color .25s; }
+  .feat{ background:var(--surface-1); padding:26px; transition:background-color .25s; }
   .feat .tag{ color:var(--live); font-family:'IBM Plex Mono', monospace; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.07em; margin-bottom:8px;}
   .feat h4{ margin:0 0 8px; font-size:17px; color:var(--text-hi); }
   .feat p{ margin:0; color:var(--text-mid); font-size:14px; }
@@ -145,7 +229,10 @@
 
   /* CONSOLES */
   .consoles{ display:grid; grid-template-columns:1fr 1fr; gap:20px; }
-  .console{ background:var(--surface-1); border:1px solid var(--border-mute); border-radius:12px; padding:24px; }
+  .console{
+    background:var(--surface-1); border:1px solid var(--border-mute); border-radius:12px; padding:24px;
+    transition:background-color .25s, border-color .25s;
+  }
   .console h3{ font-size:16px; margin:0 0 6px; }
   .console .role{ color:var(--text-mid); font-size:13px; margin-bottom:18px; }
   .field-group{ margin-bottom:14px; }
@@ -161,7 +248,7 @@
   }
   .config-note code{ color:var(--live); }
 
-  footer{ padding:40px 0; border-top:1px solid var(--border-mute); color:var(--text-lo); font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;}
+  footer{ padding:40px 0; border-top:1px solid var(--border-mute); color:var(--text-lo); font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; transition:border-color .25s, color .25s; }
 
   @media (max-width:760px){
     .flow{ grid-template-columns:1fr 1fr; }
@@ -185,10 +272,15 @@
       <a href="#how">How it works</a>
       <a href="#compare">Compare</a>
     </div>
-    <button class="btn secondary" id="connectBtn">Connect wallet</button>
+    <div class="nav-actions">
+      <button class="theme-toggle" id="themeToggle" aria-label="Toggle light/dark theme" title="Toggle light/dark theme">
+        <span class="icon-light">&#9789;</span><span class="icon-dark">&#9788;</span>
+      </button>
+      <button class="btn secondary" id="connectBtn">Connect wallet</button>
+    </div>
   </nav>
 
-  <header class="hero">
+  <header class="hero reveal" id="hero">
     <div class="chip live eyebrow">Built on the Zama Protocol · fhEVM · Sepolia</div>
     <h1 class="headline">can_agent_spend()<br><span class="fn">— without anyone seeing the limit.</span></h1>
     <p class="sub">A guardian sets an autonomous agent's spending allowance as ciphertext. The agent requests a transfer. The contract compares two encrypted numbers on-chain and moves value only if it clears — the limit, the balance, and the remaining allowance are never plaintext, not even in the transaction that approves them.</p>
@@ -203,7 +295,7 @@
     </div>
   </header>
 
-  <section id="try">
+  <section id="try" class="reveal">
     <h2 class="section-title">Try it live</h2>
     <p class="section-desc">Look up any address's real on-chain policy status (guardian, active/revoked, rolling window) — these fields are plaintext by design, so no decryption is needed. Connect your own wallet to also decrypt your confidential balance below.</p>
 
@@ -222,29 +314,29 @@
     </div>
   </section>
 
-  <section id="how">
+  <section id="how" class="reveal">
     <h2 class="section-title">How it works</h2>
     <p class="section-desc">Five steps, all on-chain, all on ciphertext.</p>
-    <div class="flow">
-      <div class="flow-step"><div class="n">01</div><h4>Set</h4><p>Guardian encrypts a daily spend limit client-side and registers the agent.</p></div>
-      <div class="flow-step"><div class="n">02</div><h4>Fund</h4><p>Guardian credits the agent's confidential balance — also ciphertext.</p></div>
-      <div class="flow-step"><div class="n">03</div><h4>Request</h4><p>Agent submits an encrypted spend amount and a recipient.</p></div>
-      <div class="flow-step"><div class="n">04</div><h4>Compare</h4><p><code>FHE.le</code> checks the request against balance and remaining allowance — encrypted end to end.</p></div>
-      <div class="flow-step"><div class="n">05</div><h4>Enforce</h4><p><code>FHE.select</code> routes the real amount or zero. No revert, no leak, no plaintext.</p></div>
+    <div class="flow reveal-group">
+      <div class="flow-step reveal-item"><div class="n">01</div><h4>Set</h4><p>Guardian encrypts a daily spend limit client-side and registers the agent.</p></div>
+      <div class="flow-step reveal-item"><div class="n">02</div><h4>Fund</h4><p>Guardian credits the agent's confidential balance — also ciphertext.</p></div>
+      <div class="flow-step reveal-item"><div class="n">03</div><h4>Request</h4><p>Agent submits an encrypted spend amount and a recipient.</p></div>
+      <div class="flow-step reveal-item"><div class="n">04</div><h4>Compare</h4><p><code>FHE.le</code> checks the request against balance and remaining allowance — encrypted end to end.</p></div>
+      <div class="flow-step reveal-item"><div class="n">05</div><h4>Enforce</h4><p><code>FHE.select</code> routes the real amount or zero. No revert, no leak, no plaintext.</p></div>
     </div>
   </section>
 
-  <section>
+  <section class="reveal">
     <h2 class="section-title">What's actually confidential</h2>
-    <div class="grid4">
-      <div class="feat"><div class="tag">Guardian control</div><h4>Kill switch, always available</h4><p>Revoke or reactivate an agent in one transaction. No limit change or shutdown ever needs the agent's cooperation.</p></div>
-      <div class="feat"><div class="tag">Rolling window</div><h4>Allowance resets on a timer</h4><p>Each agent gets a configurable window (e.g. daily) after which its encrypted spend counter resets — enforced on-chain, not by a cron job.</p></div>
-      <div class="feat"><div class="tag">Zero plaintext exposure</div><h4>Nothing leaks, ever</h4><p>Limit, balance, and remaining allowance stay as ciphertext handles. Only the approve/reject outcome is decryptable, and only by the agent and its guardian.</p></div>
-      <div class="feat"><div class="tag">Any agent framework</div><h4>Drop-in policy layer</h4><p>Works as a spend-authorization module in front of any agent wallet — it doesn't require rebuilding your agent's execution logic.</p></div>
+    <div class="grid4 reveal-group">
+      <div class="feat reveal-item"><div class="tag">Guardian control</div><h4>Kill switch, always available</h4><p>Revoke or reactivate an agent in one transaction. No limit change or shutdown ever needs the agent's cooperation.</p></div>
+      <div class="feat reveal-item"><div class="tag">Rolling window</div><h4>Allowance resets on a timer</h4><p>Each agent gets a configurable window (e.g. daily) after which its encrypted spend counter resets — enforced on-chain, not by a cron job.</p></div>
+      <div class="feat reveal-item"><div class="tag">Zero plaintext exposure</div><h4>Nothing leaks, ever</h4><p>Limit, balance, and remaining allowance stay as ciphertext handles. Only the approve/reject outcome is decryptable, and only by the agent and its guardian.</p></div>
+      <div class="feat reveal-item"><div class="tag">Any agent framework</div><h4>Drop-in policy layer</h4><p>Works as a spend-authorization module in front of any agent wallet — it doesn't require rebuilding your agent's execution logic.</p></div>
     </div>
   </section>
 
-  <section id="compare">
+  <section id="compare" class="reveal">
     <h2 class="section-title">What no one else ships</h2>
     <p class="section-desc">Most confidential-finance entries hide a balance or a bid. Vault hides the policy an agent operates under.</p>
     <table class="cmp">
@@ -257,11 +349,11 @@
     </table>
   </section>
 
-  <section>
+  <section class="reveal">
     <h2 class="section-title">Consoles</h2>
     <p class="section-desc">The two roles in the system. Everything here calls the real contract functions — <code>registerAgent</code>, <code>issueCredit</code>, <code>requestSpend</code> — through the relayer SDK.</p>
-    <div class="consoles">
-      <div class="console">
+    <div class="consoles reveal-group">
+      <div class="console reveal-item">
         <h3>Guardian</h3>
         <div class="role">Sets policy. Funds the agent. Holds the kill switch.</div>
         <div class="field-group"><label>Agent address</label><input class="field" id="g-agent" placeholder="0x..." /></div>
@@ -271,7 +363,7 @@
         <button class="btn secondary" id="g-fundBtn">Issue credit</button>
         <div class="log" id="g-log"></div>
       </div>
-      <div class="console">
+      <div class="console reveal-item">
         <h3>Agent</h3>
         <div class="role">Requests spends against its encrypted allowance.</div>
         <div class="field-group"><label>Recipient</label><input class="field" id="a-to" placeholder="0x..." /></div>
