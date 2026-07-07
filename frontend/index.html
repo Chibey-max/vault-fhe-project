@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vault — confidential spend limits for autonomous agents</title>
+<meta name="description" content="can_agent_spend()? A guardian sets an encrypted limit. An agent spends against it. The number never touches the chain." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#08090a;
+    --surface-0:#0b0c0e;
+    --surface-1:#0f1113;
+    --surface-2:#141619;
+    --surface-3:#1a1d21;
+    --surface-4:#212429;
+    --border-faint:#16181b;
+    --border-mute:#1b1e21;
+    --border:#212429;
+    --border-strong:#2c3036;
+    --text-hi:#f4f2ee;
+    --text:#c9c7c1;
+    --text-mid:#8d8b85;
+    --text-lo:#7e7d76;
+    --text-faint:#403f3d;
+    --live:#3d7bff;
+    --live-dim:rgba(61,123,255,0.12);
+    --allowed:#b8d9a8;
+    --allowed-dim:rgba(184,217,168,0.10);
+    --blocked:#cf6a5a;
+    --blocked-dim:rgba(207,106,90,0.10);
+    --pending:#c79a4e;
+    --pending-dim:rgba(199,154,78,0.10);
+    --radius:10px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',system-ui,sans-serif;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3,.display{ font-family:'Space Grotesk',sans-serif; letter-spacing:-0.01em; color:var(--text-hi); }
+  code, .mono, input, select, .hash, .terminal{ font-family:'IBM Plex Mono', monospace; }
+  a{ color:inherit; }
+
+  .wrap{ max-width:1040px; margin:0 auto; padding:0 24px; }
+
+  /* STATUS CHIP — the recurring device: a dot + mono label encoding a real
+     on-chain state (active/revoked, allowed/blocked, window countdown).
+     Reused in the nav, the verdict box, and console log lines. */
+  .chip{
+    display:inline-flex; align-items:center; gap:7px; font-family:'IBM Plex Mono', monospace;
+    font-size:11px; font-weight:500; text-transform:uppercase; letter-spacing:0.06em;
+    color:var(--text-mid);
+  }
+  .chip::before{ content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex-shrink:0; }
+  .chip.live{ color:var(--live); }
+  .chip.allowed{ color:var(--allowed); }
+  .chip.blocked{ color:var(--blocked); }
+  .chip.pending{ color:var(--pending); }
+  .chip.idle{ color:var(--text-lo); }
+
+  /* NAV */
+  nav{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; row-gap:14px; padding:22px 0; border-bottom:1px solid var(--border-mute); }
+  .brand{ font-weight:700; font-size:18px; display:flex; align-items:center; gap:8px; color:var(--text-hi); }
+  .brand .dot{ width:8px; height:8px; border-radius:50%; background:var(--live); box-shadow:0 0 10px var(--live);}
+  .navlinks{ display:flex; gap:28px; font-size:14px; color:var(--text-mid); }
+  .navlinks a:hover{ color:var(--text-hi); }
+  .btn{
+    background:var(--live); color:var(--text-hi); font-weight:600; font-size:14px;
+    border:none; padding:10px 18px; border-radius:8px; cursor:pointer; transition:filter .15s;
+  }
+  .btn:hover{ filter:brightness(1.12); }
+  .btn.secondary{ background:var(--surface-2); color:var(--text); border:1px solid var(--border-mute); }
+  .btn.secondary:hover{ background:var(--surface-3); filter:none; }
+  .btn:disabled{ opacity:0.5; cursor:not-allowed; }
+
+  /* HERO */
+  header.hero{ padding:72px 0 48px; }
+  .eyebrow{ margin-bottom:18px; }
+  h1.headline{ font-size:44px; font-weight:700; margin:0 0 18px; max-width:720px; color:var(--text-hi); }
+  h1.headline .fn{ color:var(--allowed); }
+  .sub{ color:var(--text-mid); font-size:17px; max-width:560px; margin-bottom:32px; }
+  .cta-row{ display:flex; gap:12px; margin-bottom:44px; flex-wrap:wrap;}
+
+  .terminal{
+    background:var(--surface-1); border:1px solid var(--border-mute); border-radius:var(--radius);
+    padding:16px 20px 18px; font-size:13.5px; color:var(--text); max-width:640px; overflow-x:auto;
+  }
+  .terminal .term-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--border-faint); }
+  .terminal .prompt{ color:var(--text-lo); }
+  .terminal #typeline{ color:var(--text-mid); }
+
+  /* SECTION shared */
+  section{ padding:56px 0; border-top:1px solid var(--border-mute); }
+  .section-title{ font-size:26px; font-weight:600; margin:0 0 8px; }
+  .section-desc{ color:var(--text-mid); font-size:15px; margin:0 0 32px; max-width:600px; }
+
+  /* LIVE CHECK */
+  .check-panel{
+    background:var(--surface-1); border:1px solid var(--border-mute); border-radius:12px; padding:28px;
+  }
+  .check-row{ display:flex; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  select, input.field{
+    background:var(--surface-2); border:1px solid var(--border-mute); color:var(--text);
+    padding:10px 12px; border-radius:8px; font-size:14px; flex:1; min-width:180px;
+  }
+  select:focus, input.field:focus{ outline:2px solid var(--live); outline-offset:1px; border-color:var(--live); }
+  .verdict{
+    display:flex; align-items:center; gap:12px; padding:16px 18px; border-radius:8px;
+    background:var(--surface-2); border:1px solid var(--border-mute); font-size:14px; color:var(--text-mid);
+  }
+  .verdict.allowed{ background:var(--allowed-dim); border-color:var(--allowed); color:var(--allowed); }
+  .verdict.blocked{ background:var(--blocked-dim); border-color:var(--blocked); color:var(--blocked); }
+  .verdict .badge{ font-family:'IBM Plex Mono', monospace; font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:0.05em; }
+  .verdict .badge::before{ content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:currentColor; margin-right:7px; vertical-align:middle; }
+  .cipher{ font-size:11px; color:var(--text-lo); word-break:break-all; margin-top:10px; }
+
+  /* FLOW — a genuine sequence (set → fund → request → compare → enforce),
+     so numbering here encodes real order, not decoration. */
+  .flow{ display:grid; grid-template-columns:repeat(5,1fr); gap:16px; }
+  .flow-step{ background:var(--surface-1); border:1px solid var(--border-mute); border-radius:10px; padding:18px 16px; }
+  .flow-step .n{ color:var(--live); font-family:'IBM Plex Mono', monospace; font-weight:600; font-size:13px; margin-bottom:8px; }
+  .flow-step h4{ margin:0 0 6px; font-size:15px; color:var(--text-hi); }
+  .flow-step p{ margin:0; color:var(--text-mid); font-size:13px; }
+
+  /* FEATURE GRID */
+  .grid4{ display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border-mute); border:1px solid var(--border-mute); border-radius:12px; overflow:hidden; }
+  .feat{ background:var(--surface-1); padding:26px; }
+  .feat .tag{ color:var(--live); font-family:'IBM Plex Mono', monospace; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.07em; margin-bottom:8px;}
+  .feat h4{ margin:0 0 8px; font-size:17px; color:var(--text-hi); }
+  .feat p{ margin:0; color:var(--text-mid); font-size:14px; }
+
+  /* COMPARISON */
+  table.cmp{ width:100%; border-collapse:collapse; font-size:14px; }
+  table.cmp th, table.cmp td{ padding:12px 14px; border-bottom:1px solid var(--border-mute); text-align:left; }
+  table.cmp th{ color:var(--text-mid); font-weight:500; font-size:13px; }
+  table.cmp td.yes{ color:var(--allowed); font-family:'IBM Plex Mono', monospace; font-size:13px; }
+  table.cmp td.no{ color:var(--text-lo); font-family:'IBM Plex Mono', monospace; font-size:13px; }
+  table.cmp tr td:first-child{ color:var(--text); }
+
+  /* CONSOLES */
+  .consoles{ display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  .console{ background:var(--surface-1); border:1px solid var(--border-mute); border-radius:12px; padding:24px; }
+  .console h3{ font-size:16px; margin:0 0 6px; }
+  .console .role{ color:var(--text-mid); font-size:13px; margin-bottom:18px; }
+  .field-group{ margin-bottom:14px; }
+  .field-group label{ display:block; font-size:12px; color:var(--text-mid); margin-bottom:6px; }
+  .log{ margin-top:16px; font-family:'IBM Plex Mono', monospace; font-size:12px; color:var(--text-mid); max-height:140px; overflow-y:auto; background:var(--surface-0); border:1px solid var(--border-faint); border-radius:6px; padding:10px; }
+  .log div{ margin-bottom:4px; }
+  .log .ok{ color:var(--allowed); }
+  .log .err{ color:var(--blocked); }
+
+  .config-note{
+    background:var(--surface-2); border:1px dashed var(--border-mute); border-radius:8px;
+    padding:14px 16px; font-size:13px; color:var(--text-mid); margin-bottom:24px;
+  }
+  .config-note code{ color:var(--live); }
+
+  footer{ padding:40px 0; border-top:1px solid var(--border-mute); color:var(--text-lo); font-size:13px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;}
+
+  @media (max-width:760px){
+    .flow{ grid-template-columns:1fr 1fr; }
+    .grid4{ grid-template-columns:1fr; }
+    .consoles{ grid-template-columns:1fr; }
+    h1.headline{ font-size:32px; }
+  }
+  @media (max-width:640px){
+    .navlinks{ order:3; flex-basis:100%; gap:20px; }
+  }
+  @media (prefers-reduced-motion: reduce){ *{ animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <nav>
+    <div class="brand"><span class="dot"></span> Vault</div>
+    <div class="navlinks">
+      <a href="#try">Try it</a>
+      <a href="#how">How it works</a>
+      <a href="#compare">Compare</a>
+    </div>
+    <button class="btn secondary" id="connectBtn">Connect wallet</button>
+  </nav>
+
+  <header class="hero">
+    <div class="chip live eyebrow">Built on the Zama Protocol · fhEVM · Sepolia</div>
+    <h1 class="headline">can_agent_spend()<br><span class="fn">— without anyone seeing the limit.</span></h1>
+    <p class="sub">A guardian sets an autonomous agent's spending allowance as ciphertext. The agent requests a transfer. The contract compares two encrypted numbers on-chain and moves value only if it clears — the limit, the balance, and the remaining allowance are never plaintext, not even in the transaction that approves them.</p>
+    <div class="cta-row">
+      <button class="btn" onclick="document.getElementById('try').scrollIntoView({behavior:'smooth'})">Try it live</button>
+      <button class="btn secondary" onclick="document.getElementById('how').scrollIntoView({behavior:'smooth'})">See how it works</button>
+    </div>
+    <div class="terminal">
+      <div class="term-head"><span class="chip pending">Awaiting verdict</span></div>
+<span class="prompt">$</span> agent.requestSpend(merchant, encrypt(0.5))
+<span id="typeline">→ checking euint64 amount against encrypted remaining allowance…</span>
+    </div>
+  </header>
+
+  <section id="try">
+    <h2 class="section-title">Try it live</h2>
+    <p class="section-desc">Look up any address's real on-chain policy status (guardian, active/revoked, rolling window) — these fields are plaintext by design, so no decryption is needed. Connect your own wallet to also decrypt your confidential balance below.</p>
+
+    <div class="config-note">
+      This panel calls the contract at <code id="contractAddrLabel">VITE_VAULT_ADDRESS</code> on Sepolia via <code>@zama-fhe/relayer-sdk</code>. Set that env var to your deployed address before running <code>npm run build</code> — see the README.
+    </div>
+
+    <div class="check-panel">
+      <div class="check-row">
+        <input class="field" id="checkAddr" placeholder="Agent address to inspect (0x...)" />
+        <button class="btn" id="checkBtn">Check policy</button>
+      </div>
+      <div class="verdict" id="verdictBox">
+        <span class="badge">—</span> Connect a wallet and enter an agent address to see its real on-chain policy status.
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2 class="section-title">How it works</h2>
+    <p class="section-desc">Five steps, all on-chain, all on ciphertext.</p>
+    <div class="flow">
+      <div class="flow-step"><div class="n">01</div><h4>Set</h4><p>Guardian encrypts a daily spend limit client-side and registers the agent.</p></div>
+      <div class="flow-step"><div class="n">02</div><h4>Fund</h4><p>Guardian credits the agent's confidential balance — also ciphertext.</p></div>
+      <div class="flow-step"><div class="n">03</div><h4>Request</h4><p>Agent submits an encrypted spend amount and a recipient.</p></div>
+      <div class="flow-step"><div class="n">04</div><h4>Compare</h4><p><code>FHE.le</code> checks the request against balance and remaining allowance — encrypted end to end.</p></div>
+      <div class="flow-step"><div class="n">05</div><h4>Enforce</h4><p><code>FHE.select</code> routes the real amount or zero. No revert, no leak, no plaintext.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="section-title">What's actually confidential</h2>
+    <div class="grid4">
+      <div class="feat"><div class="tag">Guardian control</div><h4>Kill switch, always available</h4><p>Revoke or reactivate an agent in one transaction. No limit change or shutdown ever needs the agent's cooperation.</p></div>
+      <div class="feat"><div class="tag">Rolling window</div><h4>Allowance resets on a timer</h4><p>Each agent gets a configurable window (e.g. daily) after which its encrypted spend counter resets — enforced on-chain, not by a cron job.</p></div>
+      <div class="feat"><div class="tag">Zero plaintext exposure</div><h4>Nothing leaks, ever</h4><p>Limit, balance, and remaining allowance stay as ciphertext handles. Only the approve/reject outcome is decryptable, and only by the agent and its guardian.</p></div>
+      <div class="feat"><div class="tag">Any agent framework</div><h4>Drop-in policy layer</h4><p>Works as a spend-authorization module in front of any agent wallet — it doesn't require rebuilding your agent's execution logic.</p></div>
+    </div>
+  </section>
+
+  <section id="compare">
+    <h2 class="section-title">What no one else ships</h2>
+    <p class="section-desc">Most confidential-finance entries hide a balance or a bid. Vault hides the policy an agent operates under.</p>
+    <table class="cmp">
+      <tr><th></th><th>Vault</th><th>Public-limit agent wallet</th><th>Raw key, no limit</th></tr>
+      <tr><td>Encrypted spend threshold</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td></tr>
+      <tr><td>On-chain enforcement</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="no">No limit exists</td></tr>
+      <tr><td>Guardian revocation</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><td>Resistant to front-running the budget</td><td class="yes">Yes</td><td class="no">No — limit is public</td><td class="no">N/A</td></tr>
+      <tr><td>Rolling, self-resetting window</td><td class="yes">Yes</td><td class="no">Rare</td><td class="no">No</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2 class="section-title">Consoles</h2>
+    <p class="section-desc">The two roles in the system. Everything here calls the real contract functions — <code>registerAgent</code>, <code>issueCredit</code>, <code>requestSpend</code> — through the relayer SDK.</p>
+    <div class="consoles">
+      <div class="console">
+        <h3>Guardian</h3>
+        <div class="role">Sets policy. Funds the agent. Holds the kill switch.</div>
+        <div class="field-group"><label>Agent address</label><input class="field" id="g-agent" placeholder="0x..." /></div>
+        <div class="field-group"><label>Daily limit</label><input class="field" id="g-limit" placeholder="e.g. 2.0" /></div>
+        <button class="btn" id="g-register">Register agent</button>
+        <div class="field-group" style="margin-top:16px;"><label>Fund amount</label><input class="field" id="g-fund" placeholder="e.g. 1.5" /></div>
+        <button class="btn secondary" id="g-fundBtn">Issue credit</button>
+        <div class="log" id="g-log"></div>
+      </div>
+      <div class="console">
+        <h3>Agent</h3>
+        <div class="role">Requests spends against its encrypted allowance.</div>
+        <div class="field-group"><label>Recipient</label><input class="field" id="a-to" placeholder="0x..." /></div>
+        <div class="field-group"><label>Amount</label><input class="field" id="a-amount" placeholder="e.g. 0.3" /></div>
+        <button class="btn" id="a-spend">Request spend</button>
+        <div class="log" id="a-log"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div>Vault — a confidential agent-wallet policy layer on the Zama Protocol.</div>
+    <div>Sepolia · ERC-8004-compatible · fhEVM</div>
+  </footer>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
