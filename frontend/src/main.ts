@@ -23,6 +23,35 @@ $("contractAddrLabel").textContent = VAULT_ADDRESS ?? "NOT SET — see README";
 
 let connectedAddress: string | null = null;
 
+// THEME TOGGLE — persists the explicit choice; the inline head script already
+// applied the initial theme (localStorage, else system preference) before paint.
+$("themeToggle").addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  const next = current === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("vault-theme", next);
+});
+
+// SCROLL REVEAL — one IntersectionObserver drives every .reveal /
+// .reveal-group section; each target reveals once, the first time it enters view.
+if ("IntersectionObserver" in window) {
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          io.unobserve(entry.target);
+        }
+      }
+    },
+    { threshold: 0.15, rootMargin: "0px 0px -40px 0px" },
+  );
+  document.querySelectorAll(".reveal, .reveal-group").forEach((el) => io.observe(el));
+}
+
+// HERO — animates in on load rather than on scroll, since it starts in view.
+requestAnimationFrame(() => requestAnimationFrame(() => $("hero").classList.add("is-visible")));
+
 $("connectBtn").addEventListener("click", async () => {
   try {
     connectedAddress = await connectWallet();
