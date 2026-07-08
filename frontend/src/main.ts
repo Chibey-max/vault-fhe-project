@@ -1,5 +1,6 @@
 import {
   connectWallet,
+  tryReconnectSilently,
   registerAgent,
   issueCredit,
   requestSpend,
@@ -45,6 +46,21 @@ $("contractAddrLabel").textContent = VAULT_ADDRESS ?? "NOT SET — see README";
 
 let connectedAddress: string | null = null;
 
+function markConnected(address: string) {
+  connectedAddress = address;
+  const btn = $("connectBtn") as HTMLButtonElement;
+  btn.classList.add("wallet-connected");
+  btn.innerHTML = `<span class="wallet-dot"></span>${address.slice(0, 6)}…${address.slice(-4)}`;
+  ($("heroTryBtn") as HTMLButtonElement).textContent = "Jump to live tools ↓";
+}
+
+// Silently restore a previous session on load -- no prompt, no popup; just
+// skips straight past if there's nothing to restore (first visit, no
+// wallet, or the user revoked access since the last visit).
+tryReconnectSilently().then((address) => {
+  if (address) markConnected(address);
+});
+
 // THEME TOGGLE — persists the explicit choice; the inline head script already
 // applied the initial theme (localStorage, else system preference) before paint.
 $("themeToggle").addEventListener("click", () => {
@@ -81,11 +97,8 @@ $("connectBtn").addEventListener("click", async () => {
   btn.classList.add("is-busy");
   btn.textContent = "Connecting…";
   try {
-    connectedAddress = await connectWallet();
-    btn.classList.add("wallet-connected");
-    btn.innerHTML = `<span class="wallet-dot"></span>${connectedAddress.slice(0, 6)}…${connectedAddress.slice(-4)}`;
-    const heroBtn = $("heroTryBtn") as HTMLButtonElement;
-    heroBtn.textContent = "Jump to live tools ↓";
+    const address = await connectWallet();
+    markConnected(address);
   } catch (e: any) {
     alert(e.message ?? String(e));
     btn.textContent = originalText;

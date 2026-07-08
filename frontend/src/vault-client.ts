@@ -22,12 +22,13 @@ let fhevmInstance: FhevmInstance | null = null;
 let provider: BrowserProvider | null = null;
 let signer: Signer | null = null;
 
-export async function connectWallet(): Promise<string> {
-  const eth = (window as any).ethereum;
-  if (!eth) throw new Error("No injected wallet found (install MetaMask or similar).");
+/** Set only after a real, explicit connect — lets a page refresh silently
+ *  restore the session without ever prompting for a fresh permission grant
+ *  the user hasn't actually revoked. */
+const RECONNECT_KEY = "vault-wallet-connected";
 
+async function finishConnect(eth: any): Promise<string> {
   provider = new BrowserProvider(eth);
-  await provider.send("eth_requestAccounts", []);
 
   const network = await provider.getNetwork();
   if (network.chainId !== 11155111n) {
@@ -73,7 +74,40 @@ export async function connectWallet(): Promise<string> {
     network: eth,
   });
 
+  localStorage.setItem(RECONNECT_KEY, "1");
   return signer.getAddress();
+}
+
+export async function connectWallet(): Promise<string> {
+  const eth = (window as any).ethereum;
+  if (!eth) throw new Error("No injected wallet found (install MetaMask or similar).");
+
+  // eth_requestAccounts prompts for permission if not already granted;
+  // it resolves immediately (no popup) if the site is already authorized.
+  await new BrowserProvider(eth).send("eth_requestAccounts", []);
+  return finishConnect(eth);
+}
+
+/** Silently restores a previous session on page load -- reads eth_accounts
+ *  (never prompts) and only proceeds if this site actually connected
+ *  before AND the wallet still reports an authorized account. Returns null
+ *  rather than throwing so callers can just skip showing the connected
+ *  state instead of surfacing an error for what is a normal, expected case
+ *  (no wallet installed, permission revoked, first-ever visit). */
+export async function tryReconnectSilently(): Promise<string | null> {
+  if (localStorage.getItem(RECONNECT_KEY) !== "1") return null;
+  const eth = (window as any).ethereum;
+  if (!eth) return null;
+  try {
+    const accounts: string[] = await eth.request({ method: "eth_accounts" });
+    if (!accounts || accounts.length === 0) {
+      localStorage.removeItem(RECONNECT_KEY);
+      return null;
+    }
+    return await finishConnect(eth);
+  } catch {
+    return null;
+  }
 }
 
 function requireReady() {
