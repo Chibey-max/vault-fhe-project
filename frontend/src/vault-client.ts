@@ -233,56 +233,90 @@ export interface VaultEvent {
   txHash: string;
 }
 
+export interface EventsResult {
+  events: VaultEvent[];
+  /** The oldest block actually covered by the search -- lets the UI state
+   *  honestly what was searched instead of implying "all history" when a
+   *  provider's range cap silently limited how far back a query reached. */
+  searchedFromBlock: number;
+  searchedToBlock: number;
+  /** True only if the search actually walked all the way back to the
+   *  contract's deployment block -- i.e. this really is the full history,
+   *  not just "however far one request happened to reach." */
+  reachedDeployBlock: boolean;
+}
+
+const EVENT_NAMES: VaultEvent["type"][] = [
+  "AgentRegistered",
+  "PolicyUpdated",
+  "AgentRevoked",
+  "AgentReactivated",
+  "CreditIssued",
+  "WindowReset",
+  "SpendAttempted",
+];
+
+// Kept comfortably under the tightest known real-world eth_getLogs range
+// cap we've actually hit (Infura's public endpoint rejects anything over
+// 10,000 blocks with a hard error) -- some providers silently truncate
+// instead of erroring, so the fix here is to never ask for a range wide
+// enough for that to matter, not to catch an exception that may not come.
+const CHUNK_SIZE = 5_000;
+
 /** Reads real historical events straight from the chain — no off-chain
  *  indexer, no cached/fake activity feed. Amounts are deliberately never
  *  part of any event (see the contract's SpendAttempted comment), so this
- *  feed can only ever show that something happened, never how much. */
-export async function getRecentEvents(limit = 25): Promise<VaultEvent[]> {
+ *  feed can only ever show that something happened, never how much.
+ *
+ *  Walks backward from the current block in fixed-size chunks rather than
+ *  issuing one query across the whole deploy-to-now range: a single large
+ *  request can silently return an empty/partial result on some RPCs
+ *  instead of throwing, which would otherwise look identical to "no
+ *  events exist." Paging in chunks small enough to always succeed means an
+ *  empty result is only ever reported once the search has actually walked
+ *  all the way back to the deployment block. */
+export async function getRecentEvents(limit = 25, minResults = 5): Promise<EventsResult> {
   const c = contract();
   const currentBlock = await (provider as BrowserProvider).getBlockNumber();
-  const fromBlock = DEPLOY_BLOCK;
 
-  const eventNames: VaultEvent["type"][] = [
-    "AgentRegistered",
-    "PolicyUpdated",
-    "AgentRevoked",
-    "AgentReactivated",
-    "CreditIssued",
-    "WindowReset",
-    "SpendAttempted",
-  ];
+  let toBlock = currentBlock;
+  let fromBlock = Math.max(DEPLOY_BLOCK, toBlock - CHUNK_SIZE + 1);
+  const events: VaultEvent[] = [];
+  let reachedDeployBlock = false;
 
-  // Some RPCs cap eth_getLogs to a max block range. Query the contract's
-  // full real history first; only if that's rejected for range reasons do
-  // we fall back to a smaller recent window (still real events, just fewer).
-  async function queryOneEvent(name: (typeof eventNames)[number]) {
-    const filter = c.filters[name]();
-    try {
-      return await c.queryFilter(filter, fromBlock, currentBlock);
-    } catch {
-      const fallbackFrom = Math.max(fromBlock, currentBlock - 10_000);
-      return c.queryFilter(filter, fallbackFrom, currentBlock);
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    const perEvent = await Promise.all(EVENT_NAMES.map((name) => c.queryFilter(c.filters[name](), fromBlock, toBlock)));
+    perEvent.forEach((logs, i) => {
+      for (const log of logs) {
+        const args = (log as any).args ?? {};
+        events.push({
+          type: EVENT_NAMES[i],
+          guardian: args.guardian,
+          agent: args.agent,
+          to: args.to,
+          issuer: args.issuer,
+          blockNumber: log.blockNumber,
+          txHash: log.transactionHash,
+        });
+      }
+    });
+
+    if (fromBlock <= DEPLOY_BLOCK) {
+      reachedDeployBlock = true;
+      break;
     }
+    if (events.length >= minResults) break; // found enough real events -- no need to page further back
+
+    toBlock = fromBlock - 1;
+    fromBlock = Math.max(DEPLOY_BLOCK, toBlock - CHUNK_SIZE + 1);
   }
 
-  const perEvent = await Promise.all(eventNames.map(queryOneEvent));
-
-  const events: VaultEvent[] = [];
-  perEvent.forEach((logs, i) => {
-    for (const log of logs) {
-      const args = (log as any).args ?? {};
-      events.push({
-        type: eventNames[i],
-        guardian: args.guardian,
-        agent: args.agent,
-        to: args.to,
-        issuer: args.issuer,
-        blockNumber: log.blockNumber,
-        txHash: log.transactionHash,
-      });
-    }
-  });
-
   events.sort((a, b) => b.blockNumber - a.blockNumber);
-  return events.slice(0, limit);
+  return {
+    events: events.slice(0, limit),
+    searchedFromBlock: fromBlock,
+    searchedToBlock: currentBlock,
+    reachedDeployBlock,
+  };
 }

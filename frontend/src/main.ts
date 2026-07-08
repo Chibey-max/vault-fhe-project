@@ -241,8 +241,12 @@ $("loadActivityBtn").addEventListener("click", async () => {
   await withBusy("loadActivityBtn", "Reading…", async () => {
     try {
       log("activity-list", "Reading recent events on-chain…");
-      const events = await getRecentEvents(25);
-      if (events.length === 0) return log("activity-list", "No events in the recent block range yet.");
+      const { events, searchedFromBlock, searchedToBlock, reachedDeployBlock } = await getRecentEvents(25);
+      if (events.length === 0) {
+        const range = `blocks ${searchedFromBlock}–${searchedToBlock}`;
+        const coverage = reachedDeployBlock ? "the full contract history" : range;
+        return log("activity-list", `No events found. Searched ${coverage} (${range}).`);
+      }
       for (const e of events) {
         const who = e.agent ?? e.guardian ?? e.to ?? "";
         log("activity-list", `#${e.blockNumber} ${e.type} — ${who.slice(0, 10)}… (tx ${e.txHash.slice(0, 10)}…)`);
