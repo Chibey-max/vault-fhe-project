@@ -82,7 +82,10 @@ $("connectBtn").addEventListener("click", async () => {
   btn.textContent = "Connecting…";
   try {
     connectedAddress = await connectWallet();
-    btn.textContent = connectedAddress.slice(0, 6) + "…" + connectedAddress.slice(-4);
+    btn.classList.add("wallet-connected");
+    btn.innerHTML = `<span class="wallet-dot"></span>${connectedAddress.slice(0, 6)}…${connectedAddress.slice(-4)}`;
+    const heroBtn = $("heroTryBtn") as HTMLButtonElement;
+    heroBtn.textContent = "Jump to live tools ↓";
   } catch (e: any) {
     alert(e.message ?? String(e));
     btn.textContent = originalText;

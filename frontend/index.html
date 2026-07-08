@@ -166,12 +166,14 @@
   }
 
   /* HERO */
-  header.hero{ padding:72px 0 48px; }
+  header.hero{ padding:52px 0 36px; }
+  .wallet-dot{ width:7px; height:7px; border-radius:50%; background:var(--allowed); box-shadow:0 0 6px var(--allowed); display:inline-block; margin-right:8px; vertical-align:middle; flex-shrink:0; }
+  .btn.wallet-connected{ display:inline-flex; align-items:center; }
   .eyebrow{ margin-bottom:18px; }
   h1.headline{ font-size:44px; font-weight:700; margin:0 0 18px; max-width:720px; color:var(--text-hi); }
   h1.headline .fn{ color:var(--allowed); }
-  .sub{ color:var(--text-mid); font-size:17px; max-width:560px; margin-bottom:32px; }
-  .cta-row{ display:flex; gap:12px; margin-bottom:44px; flex-wrap:wrap;}
+  .sub{ color:var(--text-mid); font-size:17px; max-width:560px; margin-bottom:24px; }
+  .cta-row{ display:flex; gap:12px; margin-bottom:28px; flex-wrap:wrap;}
 
   .terminal{
     background:var(--surface-1); border:1px solid var(--border-mute); border-radius:var(--radius);
@@ -303,7 +305,7 @@
     <h1 class="headline">can_agent_spend()<br><span class="fn">— without anyone seeing the limit.</span></h1>
     <p class="sub">A guardian sets an autonomous agent's spending allowance as ciphertext. The agent requests a transfer. The contract compares two encrypted numbers on-chain and moves value only if it clears — the limit, the balance, and the remaining allowance are never plaintext, not even in the transaction that approves them.</p>
     <div class="cta-row">
-      <button class="btn" onclick="document.getElementById('try').scrollIntoView({behavior:'smooth'})">Try it live</button>
+      <button class="btn" id="heroTryBtn" onclick="document.getElementById('try').scrollIntoView({behavior:'smooth'})">Try it live</button>
       <button class="btn secondary" onclick="document.getElementById('how').scrollIntoView({behavior:'smooth'})">See how it works</button>
     </div>
     <div class="terminal">
