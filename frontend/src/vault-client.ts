@@ -11,6 +11,13 @@ import VAULT_ABI from "./ConfidentialAgentVault.abi.json";
  */
 export const VAULT_ADDRESS = import.meta.env.VITE_VAULT_ADDRESS as string | undefined;
 
+/** The block this exact contract was deployed at on Sepolia (see
+ *  deployments/sepolia/ConfidentialAgentVault.json). Used as the start of
+ *  the event query range — the contract cannot have emitted anything
+ *  before this block, so it's always correct, unlike a guessed lookback
+ *  window that silently misses older events. */
+const DEPLOY_BLOCK = 11_201_420;
+
 let fhevmInstance: FhevmInstance | null = null;
 let provider: BrowserProvider | null = null;
 let signer: Signer | null = null;
@@ -199,7 +206,7 @@ export interface VaultEvent {
 export async function getRecentEvents(limit = 25): Promise<VaultEvent[]> {
   const c = contract();
   const currentBlock = await (provider as BrowserProvider).getBlockNumber();
-  const fromBlock = Math.max(0, currentBlock - 10_000); // ~33h on Sepolia; safe under most RPC log-range caps
+  const fromBlock = DEPLOY_BLOCK;
 
   const eventNames: VaultEvent["type"][] = [
     "AgentRegistered",
@@ -211,9 +218,20 @@ export async function getRecentEvents(limit = 25): Promise<VaultEvent[]> {
     "SpendAttempted",
   ];
 
-  const perEvent = await Promise.all(
-    eventNames.map((name) => c.queryFilter(c.filters[name](), fromBlock, currentBlock)),
-  );
+  // Some RPCs cap eth_getLogs to a max block range. Query the contract's
+  // full real history first; only if that's rejected for range reasons do
+  // we fall back to a smaller recent window (still real events, just fewer).
+  async function queryOneEvent(name: (typeof eventNames)[number]) {
+    const filter = c.filters[name]();
+    try {
+      return await c.queryFilter(filter, fromBlock, currentBlock);
+    } catch {
+      const fallbackFrom = Math.max(fromBlock, currentBlock - 10_000);
+      return c.queryFilter(filter, fallbackFrom, currentBlock);
+    }
+  }
+
+  const perEvent = await Promise.all(eventNames.map(queryOneEvent));
 
   const events: VaultEvent[] = [];
   perEvent.forEach((logs, i) => {
