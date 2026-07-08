@@ -167,3 +167,70 @@ export async function getPolicyMeta(agentAddress: string): Promise<PolicyMeta> {
   const secondsRemaining: bigint = await c.windowSecondsRemaining(agentAddress);
   return { guardian, active, windowStart, windowLength, secondsRemaining };
 }
+
+/** Lists every agent a guardian has registered, via the contract's own
+ *  enumeration helper — no off-chain indexer needed. */
+export async function getAgentsOf(guardianAddress: string): Promise<string[]> {
+  const c = contract();
+  return c.agentsOf(guardianAddress);
+}
+
+export interface VaultEvent {
+  type:
+    | "AgentRegistered"
+    | "PolicyUpdated"
+    | "AgentRevoked"
+    | "AgentReactivated"
+    | "CreditIssued"
+    | "WindowReset"
+    | "SpendAttempted";
+  guardian?: string;
+  agent?: string;
+  to?: string;
+  issuer?: string;
+  blockNumber: number;
+  txHash: string;
+}
+
+/** Reads real historical events straight from the chain — no off-chain
+ *  indexer, no cached/fake activity feed. Amounts are deliberately never
+ *  part of any event (see the contract's SpendAttempted comment), so this
+ *  feed can only ever show that something happened, never how much. */
+export async function getRecentEvents(limit = 25): Promise<VaultEvent[]> {
+  const c = contract();
+  const currentBlock = await (provider as BrowserProvider).getBlockNumber();
+  const fromBlock = Math.max(0, currentBlock - 10_000); // ~33h on Sepolia; safe under most RPC log-range caps
+
+  const eventNames: VaultEvent["type"][] = [
+    "AgentRegistered",
+    "PolicyUpdated",
+    "AgentRevoked",
+    "AgentReactivated",
+    "CreditIssued",
+    "WindowReset",
+    "SpendAttempted",
+  ];
+
+  const perEvent = await Promise.all(
+    eventNames.map((name) => c.queryFilter(c.filters[name](), fromBlock, currentBlock)),
+  );
+
+  const events: VaultEvent[] = [];
+  perEvent.forEach((logs, i) => {
+    for (const log of logs) {
+      const args = (log as any).args ?? {};
+      events.push({
+        type: eventNames[i],
+        guardian: args.guardian,
+        agent: args.agent,
+        to: args.to,
+        issuer: args.issuer,
+        blockNumber: log.blockNumber,
+        txHash: log.transactionHash,
+      });
+    }
+  });
+
+  events.sort((a, b) => b.blockNumber - a.blockNumber);
+  return events.slice(0, limit);
+}
