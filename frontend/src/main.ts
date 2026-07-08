@@ -5,6 +5,8 @@ import {
   requestSpend,
   decryptBalance,
   getPolicyMeta,
+  getAgentsOf,
+  getRecentEvents,
   VAULT_ADDRESS,
 } from "./vault-client";
 
@@ -131,5 +133,63 @@ $("checkBtn").addEventListener("click", async () => {
   } catch (e: any) {
     verdict.className = "verdict blocked";
     verdict.innerHTML = `<span class="badge">ERROR</span> ${e.message ?? String(e)}`;
+  }
+});
+
+$("decryptBtn").addEventListener("click", async () => {
+  const box = $("decryptBox");
+  if (!connectedAddress) {
+    box.className = "verdict";
+    box.innerHTML = `<span class="badge">—</span> Connect a wallet first.`;
+    return;
+  }
+  const addr = ($("decryptAddr") as HTMLInputElement).value.trim();
+  if (!addr) {
+    box.className = "verdict";
+    box.innerHTML = `<span class="badge">—</span> Enter an address to decrypt.`;
+    return;
+  }
+  try {
+    const bal = await decryptBalance(addr);
+    box.className = "verdict allowed";
+    box.innerHTML = `<span class="badge">DECRYPTED</span> Confidential balance: ${Number(bal) / 1e6}`;
+  } catch (e: any) {
+    box.className = "verdict blocked";
+    box.innerHTML = `<span class="badge">NOT AUTHORIZED</span> ${e.message ?? String(e)}`;
+  }
+});
+
+$("loadAgentsBtn").addEventListener("click", async () => {
+  if (!connectedAddress) return log("agents-list", "Connect a wallet first.", "err");
+  try {
+    log("agents-list", "Reading agentsOf(you) on-chain…");
+    const agents = await getAgentsOf(connectedAddress);
+    if (agents.length === 0) return log("agents-list", "No agents registered by this wallet yet.");
+    for (const agent of agents) {
+      const meta = await getPolicyMeta(agent);
+      const status = meta.active ? "ACTIVE" : "REVOKED";
+      log(
+        "agents-list",
+        `${agent} — ${status} · window ${meta.windowLength}s · resets in ${meta.secondsRemaining}s`,
+        meta.active ? "ok" : "err",
+      );
+    }
+  } catch (e: any) {
+    log("agents-list", e.message ?? String(e), "err");
+  }
+});
+
+$("loadActivityBtn").addEventListener("click", async () => {
+  if (!connectedAddress) return log("activity-list", "Connect a wallet first.", "err");
+  try {
+    log("activity-list", "Reading recent events on-chain…");
+    const events = await getRecentEvents(25);
+    if (events.length === 0) return log("activity-list", "No events in the recent block range yet.");
+    for (const e of events) {
+      const who = e.agent ?? e.guardian ?? e.to ?? "";
+      log("activity-list", `#${e.blockNumber} ${e.type} — ${who.slice(0, 10)}… (tx ${e.txHash.slice(0, 10)}…)`);
+    }
+  } catch (e: any) {
+    log("activity-list", e.message ?? String(e), "err");
   }
 });

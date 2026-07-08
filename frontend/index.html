@@ -270,6 +270,8 @@
     <div class="navlinks">
       <a href="#try">Try it</a>
       <a href="#how">How it works</a>
+      <a href="#agents">Agents</a>
+      <a href="#activity">Activity</a>
       <a href="#compare">Compare</a>
     </div>
     <div class="nav-actions">
@@ -310,6 +312,16 @@
       </div>
       <div class="verdict" id="verdictBox">
         <span class="badge">—</span> Connect a wallet and enter an agent address to see its real on-chain policy status.
+      </div>
+    </div>
+
+    <div class="check-panel" style="margin-top:16px;">
+      <div class="check-row">
+        <input class="field" id="decryptAddr" placeholder="Any address to decrypt its confidential balance (0x...)" />
+        <button class="btn secondary" id="decryptBtn">Decrypt balance</button>
+      </div>
+      <div class="verdict" id="decryptBox">
+        <span class="badge">—</span> Only succeeds if your connected wallet actually has ACL access to that address's ciphertext — same real access control the contract enforces on-chain, checked here client-side.
       </div>
     </div>
   </section>
@@ -371,6 +383,24 @@
         <button class="btn" id="a-spend">Request spend</button>
         <div class="log" id="a-log"></div>
       </div>
+    </div>
+  </section>
+
+  <section id="agents" class="reveal">
+    <h2 class="section-title">Your agents</h2>
+    <p class="section-desc">Every agent your connected wallet has registered as guardian — read live via <code>agentsOf</code>, no off-chain indexer. Status and window are real, not decrypted (they were never encrypted).</p>
+    <div class="check-panel">
+      <button class="btn secondary" id="loadAgentsBtn">Load my agents</button>
+      <div class="log" id="agents-list" style="margin-top:16px; max-height:none;"></div>
+    </div>
+  </section>
+
+  <section id="activity" class="reveal">
+    <h2 class="section-title">Activity</h2>
+    <p class="section-desc">Real historical events read straight from the chain — no amount ever appears, only that something happened, matching the contract's own no-amount-in-events design.</p>
+    <div class="check-panel">
+      <button class="btn secondary" id="loadActivityBtn">Load recent activity</button>
+      <div class="log" id="activity-list" style="margin-top:16px; max-height:none;"></div>
     </div>
   </section>
 
