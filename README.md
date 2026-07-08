@@ -13,6 +13,13 @@ ever decryptable — and only by the agent and its guardian — is the outcome o
 comparison that decides that outcome runs entirely on encrypted data, using `FHE.le` and `FHE.select`, the same
 "encrypted branch" pattern Zama and OpenZeppelin's own security guide recommend for confidential contracts.
 
+**Why this problem, specifically.** Most confidential-finance entries confidentialize an _asset_ — a wrapped balance, a
+note's terms, a distribution amount. Vault confidentializes something different: the _policy_ an autonomous agent
+operates under. As agents get real wallets and real spending authority, "what's this agent allowed to spend, and how
+much of that is left" becomes exactly the kind of number a competitor, a front-runner, or the agent's own counterparties
+should not be able to read off-chain. That's a governance problem, not an asset-privacy problem — and it's one that gets
+more urgent as agentic wallets become more common, not less.
+
 ## What's real here
 
 Everything below has actually been run and verified, not just written:
@@ -96,10 +103,36 @@ npm run build    # production build → deploy dist/ to Vercel/Netlify
 
 - [x] Contract deployed on Sepolia — real address, not localhost:
       [`0xD68Ae64196919D1f1b0c1d267Da4B2C751673FcF`](https://sepolia.etherscan.io/address/0xD68Ae64196919D1f1b0c1d267Da4B2C751673FcF)
-- [ ] Frontend deployed to a live URL (Vercel/Netlify)
+- [x] Frontend deployed to a live URL:
+      [`confidential-agent-vault.vercel.app`](https://confidential-agent-vault.vercel.app)
 - [ ] 3-minute demo video — **real person, no AI-generated video/voice**
 - [ ] X thread or article introducing the project
 - [ ] Submit via the Zama Developer Hub form before July 7, 23:59 AOE
+
+## 3-minute demo script
+
+A tight, real-footage structure — swap the bracketed beats for your own words, but keep the order; it's built to
+front-load the one thing judges won't have seen elsewhere.
+
+1. **[0:00–0:25] The hook.** Say the problem in one breath: "Autonomous agents are starting to hold real wallets. Today
+   their spending limit is either fully public — so anyone can watch and game their budget — or enforced off-chain,
+   which means you're trusting a script, not a contract. Vault makes the limit, the balance, and the remaining allowance
+   ciphertext on-chain, using Zama's fhEVM." Show the live site's hero.
+2. **[0:25–1:10] The live flow.** On camera, in the Guardian console: register a real agent with an encrypted daily
+   limit, then issue it credit. Point out that MetaMask is signing a real Sepolia transaction each time — this is not a
+   local demo network.
+3. **[1:10–1:50] The agent's turn.** Switch to the Agent console (or a second wallet). Request a spend that should
+   clear, then a second one that should exceed the remaining window allowance. Decrypt the resulting balance both times.
+   Narrate: "The blocked request didn't revert — it silently moved zero. That's the documented FHE pattern: never branch
+   on secret data, not even to raise an error."
+4. **[1:50–2:20] Prove it's real, not staged.** Open the deployed contract on Sepolia Etherscan (verified, linked in
+   this README) side by side with the transaction you just sent. Show `npx hardhat test` passing 8/8 in a terminal —
+   real mock-FHEVM ciphertexts, not stubs.
+5. **[2:20–2:50] Why this, not another wrapper.** One sentence distinguishing Vault from typical confidential-DeFi
+   entries: "Most confidential projects hide an asset. Vault hides the _policy_ an autonomous agent operates under —
+   which matters more the more autonomy you give it."
+6. **[2:50–3:00] Close.** State the live URL and the Sepolia address on screen, so judges can go verify immediately
+   without hunting for them.
 
 ## Honest limitations to mention in your pitch, not hide
 
