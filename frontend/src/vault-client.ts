@@ -1,4 +1,4 @@
-import { BrowserProvider, Contract, type Signer } from "ethers";
+import { BrowserProvider, Contract, getDefaultProvider, type Provider, type Signer } from "ethers";
 // The bare "@zama-fhe/relayer-sdk" entry point resolves to the Node build.
 // Browser/Vite apps must import the "/web" subpath instead.
 import { createInstance, initSDK, SepoliaConfig, type FhevmInstance } from "@zama-fhe/relayer-sdk/web";
